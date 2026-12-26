@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Lifestyle Tracker</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--text:#17202a;--muted:#667380;--line:#e3e7ec;--accent:#0f766e;--soft:#e6f4f2;--warn:#b45309;--bad:#b91c1c}
+@media(prefers-color-scheme:dark){:root{--bg:#10151a;--card:#1a2128;--text:#e8edf2;--muted:#9aa7b4;--line:#2b343e;--accent:#2dd4bf;--soft:#163532;--warn:#fbbf24;--bad:#f87171}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+header,main{max-width:860px;margin:auto;padding:12px 14px}
+h1{font-size:21px;margin:6px 0}h2{font-size:16px;margin:0 0 10px}
+nav{display:flex;gap:6px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2;overflow-x:auto}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{cursor:pointer}
+nav button{flex:1;white-space:nowrap}
+button.on,button.primary{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>.grow{flex:1;min-width:140px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
+.stat b{display:block;font-size:24px}.muted,.stat span{color:var(--muted);font-size:13px}
+.ring{--p:0;width:120px;height:120px;border-radius:50%;margin:auto;display:grid;place-items:center;background:conic-gradient(var(--accent) calc(var(--p)*1%),var(--line) 0)}
+.ring b{width:92px;height:92px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:24px}
+.habit{display:flex;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.habit input{width:20px;height:20px;accent-color:var(--accent);flex:none}
+.habit.done span{color:var(--muted);text-decoration:line-through}
+.bar{display:grid;grid-template-columns:minmax(90px,40%) 1fr 70px;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.bar i{display:block;height:10px;background:var(--line);border-radius:6px;overflow:hidden}
+.bar i u{display:block;height:100%;background:var(--accent)}
+.bar em{font-style:normal;text-align:right}
+.chart{display:flex;align-items:flex-end;gap:2px;height:130px}
+.chart div{flex:1;background:var(--accent);min-height:2px;border-radius:3px 3px 0 0}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.item{display:flex;gap:8px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:7px 0}
+.item button{padding:3px 9px}
+textarea{width:100%;min-height:80px}
+.moods{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:6px}
+.moods button{font-size:28px;padding:6px}.moods small{display:block;font-size:11px}
+.moods button.on small{color:var(--card)}
+.pop{position:fixed;left:var(--x);top:var(--y);font-size:28px;pointer-events:none;z-index:9;animation:fly 1.1s ease-out forwards}
+@keyframes fly{to{transform:translate(var(--dx),var(--dy)) rotate(var(--r));opacity:0}}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--accent);color:var(--card);padding:10px 18px;border-radius:30px;font-weight:600;z-index:9;width:max-content;max-width:90vw;text-align:center}
+@media(prefers-reduced-motion:reduce){.pop{display:none}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>🌱 My Lifestyle Tracker</h1>
+  <div class="muted">Small steps every day. Consistency wins.</div>
+</header>
+<main>
+  <div class="row" id="players" style="margin-bottom:4px"></div>
+  <nav id="nav"></nav>
+  <div id="view"></div>
+</main>
+<script>
+const KEY='lifestyle-tracker-v1';
+const CATS=['Food & Health','Skin & Grooming','Career'];
+const SPEND=['Food','Travel','Rent','Bills','Shopping','Grooming','Health','Learning','Other'];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const parse=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
+const add=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
+const today=()=>iso(new Date());
+const nice=s=>parse(s).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+const money=n=>'₹'+Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});
+
+function defaults(){
+  const h=[['No sugar (zero sugar)',0],['No outside food',0],['No junk food',0],['Stay hydrated all day',0],['Balanced food',0],['Sleep 7 – 7.5 hours',0],['At least 15 min physical activity',0],['10,000 steps challenge',0],['Healthy food, fruits & protein',0],['Apply sunscreen',1],['Face wash, keep face clean',1],['Hair care',1],['2 hours of work & learning',2],['Check job / career portals',2],['Learn a new thing',2]];
+  return {start:today(),habits:h.map((x,i)=>({id:'h'+i,name:x[0],cat:x[1],from:null,to:null})),
+    checks:{},notes:{},expenses:[],budget:0,
+    care:[{id:'groom',name:'Grooming',every:14,last:''},{id:'hair',name:'Haircut',every:45,last:''}]};
+}
+/* two players: player 1 keeps the original storage key, so earlier data stays */
+const keyFor=i=>i?KEY+'-p2':KEY;
+const load=i=>{let d;try{d=Object.assign(defaults(),JSON.parse(localStorage.getItem(keyFor(i))||'{}'))}catch(e){d=defaults()}d.name=d.name||'Player '+(i+1);return d};
+const all=[load(0),load(1)];
+let who=0;try{who=localStorage.getItem(KEY+'-who')==='1'?1:0}catch(e){}
+let db=all[who];
+function save(i=who){try{localStorage.setItem(keyFor(i),JSON.stringify(all[i]))}catch(e){alert('Could not save in this browser. Export a backup from Settings.')}}
+/* run a calculation using one player's data */
+function as(i,fn){const o=db;db=all[i];try{return fn()}finally{db=o}}
+
+let tab='Today',day=today(),period='Week',anchor=today();
+const TABS=['Today','Compete','Expenses','Dashboard','Reports','Settings'];
+
+/* ---- calculations ---- */
+const active=d=>db.habits.filter(h=>(!h.from||d>=h.from)&&(!h.to||d<h.to));
+const firstDay=()=>[db.start,...Object.keys(db.checks).filter(d=>db.checks[d].length)].sort()[0];
+const dayStat=d=>{const a=active(d),c=db.checks[d]||[];return{done:a.filter(h=>c.includes(h.id)).length,total:a.length}};
+function days(from,to){const out=[];const lo=from>firstDay()?from:firstDay(),hi=to<today()?to:today();for(let d=lo;d<=hi;d=add(d,1))out.push(d);return out}
+function score(list){let a=0,b=0;list.forEach(d=>{const s=dayStat(d);a+=s.done;b+=s.total});return b?Math.round(a/b*100):0}
+const spent=(from,to)=>db.expenses.filter(e=>e.date>=from&&e.date<=to);
+const sum=l=>Math.round(l.reduce((a,e)=>a+e.amount,0)*100)/100;
+function range(p,a){
+  const d=parse(a),y=d.getFullYear(),m=d.getMonth();
+  if(p==='Day')return[a,a];
+  if(p==='Week'){const s=add(a,-((d.getDay()+6)%7));return[s,add(s,6)]}
+  if(p==='Month')return[iso(new Date(y,m,1)),iso(new Date(y,m+1,0))];
+  return[`${y}-01-01`,`${y}-12-31`];
+}
+function shift(n){
+  const d=parse(anchor);
+  if(period==='Day')anchor=add(anchor,n);
+  else if(period==='Week')anchor=add(anchor,7*n);
+  else if(period==='Month')anchor=iso(new Date(d.getFullYear(),d.getMonth()+n,1));
+  else anchor=iso(new Date(d.getFullYear()+n,0,1));
+}
+/* a day counts toward the streak at 70% or more */
+function streak(){let d=today(),n=0;const ok=x=>{const s=dayStat(x);return s.total&&s.done/s.total>=.7};if(!ok(d))d=add(d,-1);while(d>=firstDay()&&ok(d)){n++;d=add(d,-1)}return n}
+
+/* ---- pieces ---- */
+const stat=(v,l)=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+const bar=(label,pct,text)=>`<div class="bar"><span>${esc(label)}</span><i><u style="width:${Math.min(pct,100)}%"></u></i><em>${text}</em></div>`;
+function chart(values,first,last,fmt){
+  const max=Math.max(...values.map(v=>v.v),1);
+  return `<div class="chart">${values.map(v=>`<div style="height:${v.v/max*100}%" title="${v.l}: ${fmt(v.v)}"></div>`).join('')}</div><div class="axis"><span>${first}</span><span>Peak ${fmt(Math.max(...values.map(v=>v.v),0))}</span><span>${last}</span></div>`;
+}
+function habitBars(list){
+  return db.habits.map(h=>{const rel=list.filter(d=>active(d).includes(h));if(!rel.length)return'';const n=rel.filter(d=>(db.checks[d]||[]).includes(h.id)).length,p=Math.round(n/rel.length*100);return bar(icon(h)+' '+h.name,p,`${p}% (${n}/${rel.length})`)}).join('')||'<p class="muted">No days to report yet.</p>';
+}
+function catBars(list){
+  return CATS.map((c,i)=>{let a=0,b=0;list.forEach(d=>{active(d).filter(h=>h.cat===i).forEach(h=>{b++;if((db.checks[d]||[]).includes(h.id))a++})});const p=b?Math.round(a/b*100):0;return bar(CAT_ICONS[i]+' '+c,p,p+'%')}).join('');
+}
+function spendBars(list){
+  const total=sum(list);if(!total)return'<p class="muted">No expenses in this period.</p>';
+  const by={};list.forEach(e=>by[e.cat]=(by[e.cat]||0)+e.amount);
+  return Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>bar((SPEND_ICONS[c]||'📦')+' '+c,v/total*100,money(Math.round(v*100)/100))).join('');
+}
+const expRows=list=>list.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(e=>`<div class="item"><span><b>${money(e.amount)}</b> · ${SPEND_ICONS[e.cat]||'📦'} ${esc(e.cat)}<br><span class="muted">${nice(e.date)}${e.note?' · '+esc(e.note):''}</span></span><button data-del="${e.id}" aria-label="Delete expense">✕</button></div>`).join('')||'<p class="muted">Nothing added yet.</p>';
+const dateNav=()=>`<div class="card row"><button data-step="-1" aria-label="Previous day">◀</button><input class="grow" type="date" id="day" value="${day}" max="${today()}"><button data-step="1" aria-label="Next day">▶</button><button data-step="0">Today</button></div>`;
+
+/* ---- stickers ---- */
+const ICONS={h0:'🍬',h1:'🍱',h2:'🍔',h3:'💧',h4:'🥗',h5:'😴',h6:'🏃',h7:'👟',h8:'🍎',h9:'🧴',h10:'🧼',h11:'💇',h12:'💻',h13:'💼',h14:'📚'};
+const icon=h=>ICONS[h.id]||'⭐';
+const CAT_ICONS=['🥗','✨','🚀'];
+const TAB_ICONS={Today:'✅',Compete:'🏆',Expenses:'💰',Dashboard:'📊',Reports:'📅',Settings:'⚙️'};
+const SPEND_ICONS={Food:'🍛',Travel:'🚌',Rent:'🏠',Bills:'🧾',Shopping:'🛍️',Grooming:'💈',Health:'💊',Learning:'📚',Other:'📦'};
+const MOODS=[['🤩','Great'],['😊','Good'],['😐','Okay'],['😴','Tired'],['😔','Low'],['😤','Stressed']];
+const moodOf=d=>MOODS[(db.moods||{})[d]];
+const cheer=p=>p===100?'🏆 Perfect day!':p>=70?'🔥 Great going!':p>=40?'💪 Keep pushing!':p>0?'🌱 Good start!':'👋 Tick your first habit';
+function burst(x,y,set,n){for(let i=0;i<n;i++){const s=document.createElement('span');s.className='pop';s.textContent=set[Math.floor(Math.random()*set.length)];s.style.cssText=`--x:${x}px;--y:${y}px;--dx:${Math.random()*220-110}px;--dy:${-60-Math.random()*180}px;--r:${Math.random()*120-60}deg`;document.body.appendChild(s);setTimeout(()=>s.remove(),1200)}}
+function toast(text){document.querySelectorAll('.toast').forEach(t=>t.remove());const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.textContent=text;document.body.appendChild(t);setTimeout(()=>t.remove(),2200)}
+function moodBars(list){const n=MOODS.map((m,i)=>list.filter(d=>(db.moods||{})[d]===i).length),all=n.reduce((a,b)=>a+b,0);return all?MOODS.map((m,i)=>n[i]?bar(m.join(' '),n[i]/all*100,n[i]+(n[i]>1?' days':' day')):'').join(''):'<p class="muted">No mood stickers in this period.</p>'}
+
+/* ---- competition: both players are compared over the same days ---- */
+function contest(p){
+  const t=today(),[a,b]=range(p,t),start=[0,1].map(i=>as(i,firstDay)).sort()[1],from=a>start?a:start;
+  return[0,1].map(i=>as(i,()=>{const list=days(from,b);return{name:db.name,pct:score(list),points:list.reduce((n,d)=>n+dayStat(d).done*10,0)}}));
+}
+function board(p,label){
+  const r=contest(p),diff=r[0].pct-r[1].pct,win=r[diff>0?0:1];
+  const msg=!r[0].pct&&!r[1].pct?'👋 Tick a habit to start the race':!diff?'🤝 It is a tie. Who moves ahead?':`👑 ${esc(win.name)} leads by ${Math.abs(diff)}%`;
+  return`<div class="card"><h2>${label}</h2>${r.map((x,i)=>bar((diff&&(diff>0?0:1)===i?'👑 ':'')+x.name,x.pct,`${x.pct}% · ${x.points} pts`)).join('')}<p style="text-align:center;margin:8px 0 0"><b>${msg}</b></p></div>`;
+}
+
+/* ---- views ---- */
+const views={
+Compete(){
+  const names=all.map((p,i)=>`<label class="grow">Player ${i+1} name<br><input style="width:100%" data-name="${i}" maxlength="20" value="${esc(p.name)}"></label>`).join('');
+  const streaks=[0,1].map(i=>stat('🔥 '+as(i,streak),esc(all[i].name)+' streak')).join('');
+  return`<div class="card"><h2>👥 Players</h2><div class="row">${names}</div><p class="muted">Pick who is ticking using the name buttons at the top. Each habit done = 10 points. The higher percentage leads.</p></div>${board('Day','⚡ Today')}${board('Week','📆 This week')}${board('Month','🗓️ This month')}${board('Year','🎯 This year')}<div class="stats">${streaks}</div>`;
+},
+Today(){
+  const s=dayStat(day),p=s.total?Math.round(s.done/s.total*100):0,c=db.checks[day]||[];
+  const groups=CATS.map((n,i)=>{const l=active(day).filter(h=>h.cat===i);return l.length?`<div class="card"><h2>${CAT_ICONS[i]} ${n}</h2>${l.map(h=>`<label class="habit ${c.includes(h.id)?'done':''}"><input type="checkbox" data-habit="${h.id}" ${c.includes(h.id)?'checked':''}><span>${icon(h)} ${esc(h.name)}</span></label>`).join('')}</div>`:''}).join('');
+  const care=db.care.map(x=>{let info='Not recorded yet',col='var(--muted)';if(x.last){const due=add(x.last,x.every),left=Math.round((parse(due)-parse(today()))/864e5);info=`Last ${nice(x.last)} · ${left<0?'overdue by '+(-left)+' days':left===0?'due today':'due in '+left+' days'}`;col=left<=0?'var(--bad)':left<=3?'var(--warn)':'var(--muted)'}return`<div class="item"><span>${x.id==='groom'?'💈':'✂️'} ${x.name} <span class="muted">(every ${x.every} days)</span><br><small style="color:${col}">${info}</small></span><button data-care="${x.id}">Done on this date</button></div>`}).join('');
+  return dateNav()+`<div class="card" style="text-align:center"><div class="ring" style="--p:${p}"><b>${p}%</b></div><p>${s.done} of ${s.total} done<br><b>${cheer(p)}</b></p></div><div class="card"><h2>How do you feel?</h2><div class="moods">${MOODS.map((m,i)=>`<button data-mood="${i}" class="${(db.moods||{})[day]===i?'on':''}" aria-pressed="${(db.moods||{})[day]===i}">${m[0]}<small>${m[1]}</small></button>`).join('')}</div></div>${groups}<div class="card"><h2>⏰ Grooming reminders</h2>${care}</div><div class="card"><h2>📝 What did I do?</h2><textarea id="note" placeholder="Write about your day...">${esc(db.notes[day]||'')}</textarea></div>`;
+},
+Expenses(){
+  const[a,b]=range('Month',day),m=spent(a,b),dl=spent(day,day),left=db.budget-sum(m);
+  return dateNav()+`<form class="card row" id="expForm"><input class="grow" type="number" id="amt" min="0.01" step="0.01" placeholder="Amount ₹" required><select id="cat">${SPEND.map(c=>`<option value="${c}">${SPEND_ICONS[c]} ${c}</option>`).join('')}</select><input class="grow" id="memo" placeholder="Note (optional)" maxlength="80"><button class="primary">Add expense</button></form>
+  <div class="stats">${stat(money(sum(dl)),'Spent on '+nice(day))}${stat(money(sum(m)),'Spent this month')}${db.budget?stat(money(Math.round(left*100)/100),left<0?'Over budget':'Budget left'):''}</div>
+  <div class="card"><h2>Monthly budget</h2><div class="row"><input class="grow" type="number" id="budget" min="0" value="${db.budget||''}" placeholder="Set budget ₹">${db.budget?`<span>${Math.round(sum(m)/db.budget*100)}% used</span>`:''}</div></div>
+  <div class="card"><h2>Month by category</h2>${spendBars(m)}</div><div class="card"><h2>This month's entries</h2>${expRows(m)}</div>`;
+},
+Dashboard(){
+  const t=today(),pc=p=>{const[a,b]=range(p,t);return score(days(a,b))+'%'},[a,b]=range('Month',t),m=sum(spent(a,b));
+  const last=[...Array(30)].map((_,i)=>add(t,i-29));
+  return `<div class="stats">${stat(pc('Day'),'Today')}${stat(pc('Week'),'📆 This week')}${stat(pc('Month'),'🗓️ This month')}${stat(pc('Year'),'🎯 This year')}${stat('🔥 '+streak(),'Day streak (70%+)')}${stat(money(sum(spent(t,t))),'Spent today')}${stat(money(m),'Spent this month')}${db.budget?stat(Math.round(m/db.budget*100)+'%','Budget used'):''}</div>
+  <div class="card"><h2>Last 30 days: habits completed</h2>${chart(last.map(d=>({l:nice(d),v:score(days(d,d))})),nice(last[0]),'Today',v=>v+'%')}</div>
+  <div class="card"><h2>Last 30 days: spending</h2>${chart(last.map(d=>({l:nice(d),v:sum(spent(d,d))})),nice(last[0]),'Today',money)}</div>
+  <div class="card"><h2>This month by area</h2>${catBars(days(a,b))}</div>`;
+},
+Reports(){
+  const[a,b]=range(period,anchor),list=days(a,b),ex=spent(a,b),d=parse(anchor);
+  const title=period==='Day'?nice(a):period==='Week'?`${nice(a)} – ${nice(b)}`:period==='Month'?d.toLocaleDateString('en-IN',{month:'long',year:'numeric'}):d.getFullYear();
+  const ranked=list.map(x=>({d:x,p:score([x])})).sort((x,y)=>y.p-x.p);
+  let points=[],spendPts=[];
+  if(period==='Year'){for(let i=0;i<12;i++){const[x,y]=range('Month',iso(new Date(d.getFullYear(),i,1))),l=new Date(2000,i).toLocaleDateString('en-IN',{month:'short'});points.push({l,v:score(days(x,y))});spendPts.push({l,v:sum(spent(x,y))})}}
+  else for(let x=a;x<=b;x=add(x,1)){points.push({l:nice(x),v:score(days(x,x))});spendPts.push({l:nice(x),v:sum(spent(x,x))})}
+  const l0=points[0].l,l1=points[points.length-1].l;
+  const notes=list.filter(x=>db.notes[x]).reverse().map(x=>`<p><b>${nice(x)}</b> ${moodOf(x)?moodOf(x)[0]:''}<br>${esc(db.notes[x])}</p>`).join('');
+  return `<div class="card"><div class="row">${['Day','Week','Month','Year'].map(p=>`<button class="grow ${p===period?'on':''}" data-period="${p}">${p==='Day'?'Daily':p+'ly'}</button>`).join('')}</div><div class="row" style="margin-top:10px"><button data-shift="-1" aria-label="Previous">◀</button><h2 class="grow" style="margin:0;text-align:center">${title}</h2><button data-shift="1" aria-label="Next">▶</button></div></div>
+  <div class="stats">${stat(score(list)+'%','Completion')}${stat(list.length,'Days tracked')}${stat(money(sum(ex)),'Total spent')}${stat(money(list.length?Math.round(sum(ex)/list.length):0),'Average per day')}${ranked.length>1?stat(ranked[0].p+'%','Best: '+nice(ranked[0].d))+stat(ranked[ranked.length-1].p+'%','Lowest: '+nice(ranked[ranked.length-1].d)):''}</div>
+  ${period!=='Day'?`<div class="card"><h2>Completion trend</h2>${chart(points,l0,l1,v=>v+'%')}</div><div class="card"><h2>Spending trend</h2>${chart(spendPts,l0,l1,money)}</div>`:''}
+  <div class="card"><h2>😊 My mood</h2>${moodBars(list)}</div><div class="card"><h2>By area</h2>${catBars(list)}</div><div class="card"><h2>Each habit</h2>${habitBars(list)}</div><div class="card"><h2>Expenses by category</h2>${spendBars(ex)}</div>${notes?`<div class="card"><h2>My notes</h2>${notes}</div>`:''}
+  <button onclick="print()">🖨 Print / save as PDF</button>`;
+},
+Settings(){
+  const cur=db.habits.filter(h=>!h.to);
+  return `<div class="card"><h2>My habits</h2>${cur.map(h=>`<div class="item"><span>${icon(h)} ${esc(h.name)} <span class="muted">· ${CATS[h.cat]}</span></span><button data-remove="${h.id}" aria-label="Remove habit">✕</button></div>`).join('')}<form class="row" id="habitForm" style="margin-top:10px"><input class="grow" id="hname" placeholder="New habit" maxlength="60" required><select id="hcat">${CATS.map((c,i)=>`<option value="${i}">${c}</option>`).join('')}</select><button class="primary">Add</button></form></div>
+  <div class="card"><h2>Backup</h2><p class="muted">Your data is saved only in this browser on this device. Download a backup often, and use Restore to move it to another phone or laptop.</p><div class="row"><button class="primary" id="backup">Download backup</button><button id="csv">Expenses CSV</button><label>Restore: <input type="file" id="restore" accept=".json"></label></div></div>`;
+}};
+
+function render(){
+  $('#players').innerHTML=all.map((p,i)=>`<button class="grow ${i===who?'on':''}" data-player="${i}" aria-pressed="${i===who}">👤 ${esc(p.name)} · ${as(i,()=>score([today()]))}%</button>`).join('');
+  $('#nav').innerHTML=TABS.map(t=>`<button data-tab="${t}" class="${t===tab?'on':''}">${TAB_ICONS[t]} ${t}</button>`).join('');
+  $('#view').innerHTML=views[tab]();
+}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.player!==undefined){who=+d.player;db=all[who];try{localStorage.setItem(KEY+'-who',who)}catch(e){}toast('👤 Now tracking: '+db.name)}
+  else if(d.tab){tab=d.tab}
+  else if(d.step!==undefined){day=+d.step?add(day,+d.step):today();if(day>today())day=today()}
+  else if(d.mood!==undefined){db.moods=db.moods||{};const i=+d.mood;if(db.moods[day]===i)delete db.moods[day];else{db.moods[day]=i;const r=b.getBoundingClientRect();burst(r.left+r.width/2,r.top,[MOODS[i][0]],7)}save()}
+  else if(d.period){period=d.period}
+  else if(d.shift){shift(+d.shift)}
+  else if(d.care){db.care.find(x=>x.id===d.care).last=day;save()}
+  else if(d.del){if(!confirm('Delete this expense?'))return;db.expenses=db.expenses.filter(x=>x.id!==d.del);save()}
+  else if(d.remove){if(!confirm('Remove this habit from today onwards? Past reports are kept.'))return;db.habits.find(h=>h.id===d.remove).to=today();save()}
+  else if(b.id==='backup'){download(`lifestyle-backup-player${who+1}-${today()}.json`,JSON.stringify(db),'application/json');return}
+  else if(b.id==='csv'){const q=s=>{s=String(s);if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};download('expenses.csv','Date,Category,Amount,Note\n'+db.expenses.map(x=>[x.date,q(x.cat),x.amount,q(x.note)].join(',')).join('\n'),'text/csv');return}
+  else return;
+  render();
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.habit){const s=new Set(db.checks[day]||[]);t.checked?s.add(t.dataset.habit):s.delete(t.dataset.habit);db.checks[day]=[...s];save();
+    const r=t.getBoundingClientRect(),h=db.habits.find(h=>h.id===t.dataset.habit),on=t.checked,st=dayStat(day);render();
+    if(on){if(st.done===st.total){burst(innerWidth/2,innerHeight/2,['🎉','🏆','⭐','🥳','✨'],35);toast('🏆 All done! Amazing day!')}else{burst(r.left,r.top,[icon(h),'✨','👏'],8);toast(['👏 Nice!','💪 Well done!','🔥 Keep it up!','🌟 Super!'][st.done%4])}}}
+  else if(t.dataset.name!==undefined){const i=+t.dataset.name;all[i].name=t.value.trim()||'Player '+(i+1);save(i);render()}
+  else if(t.id==='day'){day=t.value&&t.value<=today()?t.value:today();render()}
+  else if(t.id==='budget'){db.budget=Math.max(0,+t.value||0);save();render()}
+  else if(t.id==='restore'&&t.files[0]){t.files[0].text().then(x=>{const n=JSON.parse(x);if(!Array.isArray(n.habits)||!Array.isArray(n.expenses)||!n.checks)throw 0;if(!confirm('Replace all data for '+db.name+' with this backup?'))return;const oldName=db.name;
+    n.habits.forEach(h=>{h.id=String(h.id).replace(/\W/g,'');h.cat=[0,1,2].includes(h.cat)?h.cat:0});
+    n.expenses.forEach(v=>{v.id=String(v.id).replace(/\W/g,'');v.amount=+v.amount||0;v.date=String(v.date).replace(/[^\d-]/g,'')});
+    db=all[who]=Object.assign(defaults(),n);db.name=String(n.name||oldName).slice(0,20);db.budget=+db.budget||0;db.care=defaults().care.map(c=>({...c,last:String((n.care||[]).find(y=>y.id===c.id)?.last||'').replace(/[^\d-]/g,'')}));save();render()}).catch(()=>alert('That is not a valid backup file.'))}
+});
+document.addEventListener('input',e=>{if(e.target.id==='note'){db.notes[day]=e.target.value;save()}});
+document.addEventListener('submit',e=>{
+  e.preventDefault();
+  if(e.target.id==='expForm'){const amount=+$('#amt').value;if(!(amount>0))return;db.expenses.push({id:'e'+Date.now(),date:day,amount,cat:$('#cat').value,note:$('#memo').value.trim()});toast('💸 Expense saved');}
+  else{const name=$('#hname').value.trim();if(!name)return;db.habits.push({id:'h'+Date.now(),name,cat:+$('#hcat').value,from:today(),to:null})}
+  save();render();
+});
+save(0);save(1);render();
+</script>
+</body>
+</html>
